@@ -29,6 +29,7 @@ const BASE64_RE = /^[A-Za-z0-9+/]+=*$/;
  */
 const V10_HEADER = [0x76, 0x31, 0x30] as const; // "v10"
 const V11_HEADER = [0x76, 0x31, 0x31] as const; // "v11"
+const NP1_HEADER = [0x6e, 0x70, 0x31] as const; // "np1" (Netcatty portable AES-256-GCM)
 // Version (4) + provider GUID {df9d8cd0-1501-11d1-8c7a-00c04fc297eb} (16).
 const DPAPI_BLOB_PREFIX = [
   0x01, 0x00, 0x00, 0x00,
@@ -36,9 +37,10 @@ const DPAPI_BLOB_PREFIX = [
   0x8c, 0x7a, 0x00, 0xc0, 0x4f, 0xc2, 0x97, 0xeb,
 ] as const;
 
-/** Minimum decoded sizes for complete Chromium OSCrypt blobs. */
+/** Minimum decoded sizes for complete Chromium OSCrypt & portable NP1 blobs. */
 const MIN_V10_V11_CIPHERTEXT_BYTES = 19; // CBC: header(3) + one AES block(16)
 const MIN_V10_V11_GCM_CIPHERTEXT_BYTES = 31; // header(3) + nonce(12) + tag(16)
+const MIN_NP1_CIPHERTEXT_BYTES = 31; // header(3) + iv(12) + tag(16)
 const MIN_DPAPI_CIPHERTEXT_BYTES = DPAPI_BLOB_PREFIX.length + 1;
 
 /**
@@ -96,6 +98,9 @@ export const isEncryptedCredentialPlaceholder = (
   if (!decoded) return false;
   if (startsWithBytes(decoded, V10_HEADER) || startsWithBytes(decoded, V11_HEADER)) {
     return isValidV10V11CiphertextLength(decoded.byteLength);
+  }
+  if (startsWithBytes(decoded, NP1_HEADER)) {
+    return decoded.byteLength >= MIN_NP1_CIPHERTEXT_BYTES;
   }
   if (startsWithBytes(decoded, DPAPI_BLOB_PREFIX)) {
     return decoded.byteLength >= MIN_DPAPI_CIPHERTEXT_BYTES;

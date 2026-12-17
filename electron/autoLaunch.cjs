@@ -16,8 +16,9 @@
 
 const HIDDEN_LAUNCH_ARG = "--hidden";
 
-function isAutoLaunchSupported({ defaultApp = process.defaultApp, platform = process.platform } = {}) {
+function isAutoLaunchSupported({ defaultApp = process.defaultApp, platform = process.platform, env = process.env } = {}) {
   if (defaultApp) return false;
+  if (env?.NETCATTY_PORTABLE === "1") return false;
   return platform === "darwin" || platform === "win32";
 }
 

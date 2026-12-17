@@ -32,6 +32,7 @@ const ENC_PREFIX = "enc:v1:";
  */
 const V10_HEADER = Buffer.from("v10", "utf8");
 const V11_HEADER = Buffer.from("v11", "utf8");
+const NP1_HEADER = Buffer.from("np1", "utf8");
 // Version (4) + provider GUID {df9d8cd0-1501-11d1-8c7a-00c04fc297eb} (16).
 const DPAPI_BLOB_PREFIX = Buffer.from([
   0x01, 0x00, 0x00, 0x00,
@@ -41,6 +42,7 @@ const DPAPI_BLOB_PREFIX = Buffer.from([
 
 const MIN_V10_V11_CIPHERTEXT_BYTES = 19;
 const MIN_V10_V11_GCM_CIPHERTEXT_BYTES = 31; // header(3) + nonce(12) + tag(16)
+const MIN_NP1_CIPHERTEXT_BYTES = 31; // header(3) + iv(12) + tag(16)
 // Header alone is 20 bytes; require at least one trailing payload byte.
 const MIN_DPAPI_CIPHERTEXT_BYTES = DPAPI_BLOB_PREFIX.byteLength + 1;
 
@@ -75,6 +77,9 @@ function looksLikeEncryptedCredential(value) {
   }
   if (startsWithBytes(decoded, V10_HEADER) || startsWithBytes(decoded, V11_HEADER)) {
     return isValidV10V11CiphertextLength(decoded.byteLength);
+  }
+  if (startsWithBytes(decoded, NP1_HEADER)) {
+    return decoded.byteLength >= MIN_NP1_CIPHERTEXT_BYTES;
   }
   if (startsWithBytes(decoded, DPAPI_BLOB_PREFIX)) {
     return decoded.byteLength >= MIN_DPAPI_CIPHERTEXT_BYTES;

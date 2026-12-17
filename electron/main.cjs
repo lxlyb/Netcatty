@@ -324,7 +324,26 @@ app.on("web-contents-created", (_event, contents) => {
 });
 
 const { applyPortableDataDirectory } = require("./portableData.cjs");
+const { createPortableVaultCrypto } = require("./portableVaultCrypto.cjs");
+const { promptPortableUnlock } = require("./portableUnlockWindow.cjs");
 const portableData = applyPortableDataDirectory({ app });
+const isPortableMode = Boolean(portableData);
+const portableVaultCrypto = portableData
+  ? createPortableVaultCrypto({ dataDirectory: portableData.dataDirectory })
+  : null;
+const portableSafeStorage = portableVaultCrypto
+  ? portableVaultCrypto.createSafeStorageAdapter()
+  : null;
+const effectiveElectronModule = portableSafeStorage
+  ? new Proxy(electronModule, {
+      get(target, prop, receiver) {
+        if (prop === "safeStorage") return portableSafeStorage;
+        return Reflect.get(target, prop, receiver);
+      },
+    })
+  : electronModule;
+let activePortableUnlockWindow = null;
+let portableUnlockTransitioning = false;
 if (portableData) {
   console.info(`[Main] Portable data directory: ${portableData.dataDirectory}`);
 }
@@ -618,7 +637,7 @@ function getAppLockNativeWindowHandle() {
 const { createBridgeRegistrar } = require("./main/registerBridges.cjs");
 
 const registerBridges = createBridgeRegistrar({
-  electronModule,
+  electronModule: effectiveElectronModule,
   app,
   BrowserWindow,
   shell,
@@ -869,6 +888,10 @@ function dropSchemePendingDeepLinks() {
 }
 
 ipcMain?.handle?.("netcatty:deepLink:ssh:setEnabled", async (_event, payload) => {
+  if (isPortableMode) {
+    sshDeepLinkEnabled = false;
+    return { success: false, enabled: false };
+  }
   const enabled = payload?.enabled !== false;
   const result = updateSshDeepLinkEnabledPreference({
     currentEnabled: sshDeepLinkEnabled,
@@ -881,7 +904,7 @@ ipcMain?.handle?.("netcatty:deepLink:ssh:setEnabled", async (_event, payload) =>
   return result;
 });
 
-ipcMain?.handle?.("netcatty:deepLink:ssh:getEnabled", async () => sshDeepLinkEnabled);
+ipcMain?.handle?.("netcatty:deepLink:ssh:getEnabled", async () => (isPortableMode ? false : sshDeepLinkEnabled));
 
 function queueJmsDeepLink(rawUrl) {
   if (!jmsDeepLinkEnabled) return;
@@ -893,6 +916,10 @@ function queueJmsDeepLink(rawUrl) {
 }
 
 ipcMain?.handle?.("netcatty:deepLink:jms:setEnabled", async (_event, payload) => {
+  if (isPortableMode) {
+    jmsDeepLinkEnabled = false;
+    return { success: false, enabled: false };
+  }
   const enabled = payload?.enabled !== false;
   const result = updateJmsDeepLinkEnabledPreference({
     currentEnabled: jmsDeepLinkEnabled,
@@ -908,9 +935,13 @@ ipcMain?.handle?.("netcatty:deepLink:jms:setEnabled", async (_event, payload) =>
   return result;
 });
 
-ipcMain?.handle?.("netcatty:deepLink:jms:getEnabled", async () => jmsDeepLinkEnabled);
+ipcMain?.handle?.("netcatty:deepLink:jms:getEnabled", async () => (isPortableMode ? false : jmsDeepLinkEnabled));
 
 ipcMain?.handle?.("netcatty:explorerContextMenu:setEnabled", async (_event, payload) => {
+  if (isPortableMode) {
+    explorerContextMenuEnabled = false;
+    return { success: false, enabled: false, supported: false };
+  }
   const enabled = payload?.enabled !== false;
   const launchSpec = resolveExplorerContextMenuLaunchSpec();
   const result = updateExplorerContextMenuEnabledPreference({
@@ -933,8 +964,8 @@ ipcMain?.handle?.("netcatty:explorerContextMenu:setEnabled", async (_event, payl
 });
 
 ipcMain?.handle?.("netcatty:explorerContextMenu:getEnabled", async () => ({
-  enabled: explorerContextMenuEnabled,
-  supported: process.platform === "win32",
+  enabled: isPortableMode ? false : explorerContextMenuEnabled,
+  supported: process.platform === "win32" && !isPortableMode,
 }));
 
 if (ipcMain) registerAutoLaunchHandlers(ipcMain, { app });
@@ -1332,6 +1363,16 @@ if (!gotLock) {
   });
 
   app.on("second-instance", (_event, argv, workingDirectory, additionalData) => {
+    if (activePortableUnlockWindow && !activePortableUnlockWindow.isDestroyed()) {
+      try {
+        if (activePortableUnlockWindow.isMinimized()) activePortableUnlockWindow.restore();
+        activePortableUnlockWindow.show();
+        activePortableUnlockWindow.focus();
+      } catch {
+        // ignore
+      }
+      return;
+    }
     // Prefer the raw argument list forwarded by the second process (see the
     // requestSingleInstanceLock comment) — the regrouped event argv separates
     // PuTTY-style flags from their values, so fall back only when the second
@@ -1420,16 +1461,45 @@ if (!gotLock) {
     perfTrace.mark("main:when-ready");
     registerAppProtocol();
     registerMediaProtocol();
-    const initialSshDeepLinkPreference = applyInitialSshDeepLinkPreference({
-      enabled: sshDeepLinkEnabled,
-      applyPreference: (enabled) => applySshProtocolClientPreference({ app, enabled, isDev }),
-      // Failed protocol registration must not drop command-line launch intents
-      // (they do not depend on being the ssh:// protocol client).
-      clearPending: () => {
-        dropSchemePendingDeepLinks();
-      },
-    });
-    sshDeepLinkEnabled = initialSshDeepLinkPreference.enabled;
+
+    let portableUnlockWindowToClose = null;
+    if (isPortableMode && portableVaultCrypto) {
+      const unlockResult = await promptPortableUnlock({
+        BrowserWindow,
+        ipcMain,
+        app,
+        portableVaultCrypto,
+        dataDirectory: portableData.dataDirectory,
+        iconPath: appIconManager.getAppIconPath(appPath),
+        onWindowCreated: (win) => {
+          activePortableUnlockWindow = win;
+        },
+        onWindowClosed: () => {
+          activePortableUnlockWindow = null;
+        },
+      });
+      if (!unlockResult.unlocked) {
+        app.quit();
+        return;
+      }
+      portableUnlockTransitioning = true;
+      portableUnlockWindowToClose = unlockResult.window;
+    }
+
+    if (isPortableMode) {
+      sshDeepLinkEnabled = false;
+    } else {
+      const initialSshDeepLinkPreference = applyInitialSshDeepLinkPreference({
+        enabled: sshDeepLinkEnabled,
+        applyPreference: (enabled) => applySshProtocolClientPreference({ app, enabled, isDev }),
+        // Failed protocol registration must not drop command-line launch intents
+        // (they do not depend on being the ssh:// protocol client).
+        clearPending: () => {
+          dropSchemePendingDeepLinks();
+        },
+      });
+      sshDeepLinkEnabled = initialSshDeepLinkPreference.enabled;
+    }
 
     appLockSettingsStore = createAppLockSettingsStore({
       filePath: path.join(app.getPath("userData"), APP_LOCK_SETTINGS_FILE),
@@ -1472,23 +1542,28 @@ if (!gotLock) {
     });
     appLockController.syncIdleTimer?.();
 
-    const initialJmsDeepLinkPreference = applyInitialJmsDeepLinkPreference({
-      enabled: jmsDeepLinkEnabled,
-      applyPreference: (enabled) => applyJmsProtocolClientPreference({ app, enabled, isDev }),
-      clearPending: () => {
-        pendingJmsDeepLinkUrls.length = 0;
-        jmsDeepLinkDeliveryGeneration += 1;
-      },
-    });
-    jmsDeepLinkEnabled = initialJmsDeepLinkPreference.enabled;
+    if (isPortableMode) {
+      jmsDeepLinkEnabled = false;
+      explorerContextMenuEnabled = false;
+    } else {
+      const initialJmsDeepLinkPreference = applyInitialJmsDeepLinkPreference({
+        enabled: jmsDeepLinkEnabled,
+        applyPreference: (enabled) => applyJmsProtocolClientPreference({ app, enabled, isDev }),
+        clearPending: () => {
+          pendingJmsDeepLinkUrls.length = 0;
+          jmsDeepLinkDeliveryGeneration += 1;
+        },
+      });
+      jmsDeepLinkEnabled = initialJmsDeepLinkPreference.enabled;
 
-    const explorerLaunchSpec = resolveExplorerContextMenuLaunchSpec();
-    const initialExplorerContextMenuPreference = applyInitialExplorerContextMenuPreference({
-      app,
-      executablePath: explorerLaunchSpec.executablePath,
-      appArgs: explorerLaunchSpec.appArgs,
-    });
-    explorerContextMenuEnabled = initialExplorerContextMenuPreference.enabled === true;
+      const explorerLaunchSpec = resolveExplorerContextMenuLaunchSpec();
+      const initialExplorerContextMenuPreference = applyInitialExplorerContextMenuPreference({
+        app,
+        executablePath: explorerLaunchSpec.executablePath,
+        appArgs: explorerLaunchSpec.appArgs,
+      });
+      explorerContextMenuEnabled = initialExplorerContextMenuPreference.enabled === true;
+    }
 
     // Spellcheck dictionaries/workers are unused in Netcatty and cost memory.
     try {
@@ -1608,6 +1683,12 @@ if (!gotLock) {
 
     // Create the main window
     void createAndShowMainWindow().then(async (win) => {
+      if (portableUnlockWindowToClose && !portableUnlockWindowToClose.isDestroyed()) {
+        try { portableUnlockWindowToClose.close(); } catch {}
+      }
+      portableUnlockWindowToClose = null;
+      portableUnlockTransitioning = false;
+
       // Empty cold-start queues would otherwise notify immediately (before the
       // renderer subscribes). Wait for ready, then drain, then settle.
       try {
@@ -1625,8 +1706,11 @@ if (!gotLock) {
 
       // Trigger auto-update check 5 s after window creation.
       // startAutoCheck() is a no-op on unsupported platforms (for example Linux
-      // Snap or an unmarked development build).
-      getAutoUpdateBridge().startAutoCheck(5000);
+      // Snap or an unmarked development build). Skip in portable mode so
+      // electron-updater never writes installer caches under host AppData.
+      if (!isPortableMode) {
+        getAutoUpdateBridge().startAutoCheck(5000);
+      }
 
       // Settings prewarm is opt-in: a hidden BrowserWindow holds a full renderer.
       // Enable with NETCATTY_PREWARM_SETTINGS=1 (delayed so first paint is undisturbed).
@@ -1643,6 +1727,11 @@ if (!gotLock) {
         }, 15000);
       }
     }).catch((err) => {
+      portableUnlockTransitioning = false;
+      if (portableUnlockWindowToClose && !portableUnlockWindowToClose.isDestroyed()) {
+        try { portableUnlockWindowToClose.close(); } catch {}
+      }
+      portableUnlockWindowToClose = null;
       console.error("[Main] Failed to create main window:", err);
       showStartupError(err);
       try {
@@ -1692,6 +1781,9 @@ if (!gotLock) {
   // reactivation — re-apply App Lock so a later reopen does not inherit an
   // unlocked runtime from the previous session in this process.
   app.on("window-all-closed", () => {
+    if (portableUnlockTransitioning) {
+      return;
+    }
     if (process.platform !== "darwin") {
       app.quit();
       return;
@@ -1832,6 +1924,11 @@ if (!gotLock) {
       getAiBridge().cleanup();
     } catch (err) {
       console.warn("Error during AI bridge cleanup:", err);
+    }
+    try {
+      portableVaultCrypto?.lock?.();
+    } catch {
+      // ignore
     }
   });
 }

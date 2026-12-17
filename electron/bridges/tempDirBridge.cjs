@@ -281,7 +281,13 @@ async function hasValidToolOutputManifestSignature(manifest, signingKey) {
   return actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
 }
 
-function resolvePrivateTempDir(systemTempDir = os.tmpdir(), homeDir = os.homedir()) {
+function resolvePrivateTempDir(systemTempDir = os.tmpdir(), homeDir = os.homedir(), env = process.env) {
+  const portableDataDir = typeof env?.NETCATTY_PORTABLE_DATA_DIR === "string"
+    ? env.NETCATTY_PORTABLE_DATA_DIR.trim()
+    : "";
+  if (portableDataDir) {
+    return path.join(portableDataDir, "temp", NETCATTY_TEMP_DIR_NAME);
+  }
   if (typeof process.getuid !== "function") {
     return path.join(systemTempDir, NETCATTY_TEMP_DIR_NAME);
   }
