@@ -176,7 +176,7 @@ const SSH_DEBUG_REDACTED_KEYS = new Set([
   "certificate",
 ]);
 let sshDebugLoggingEnabled = process.env.NETCATTY_SSH_DEBUG === "1";
-let sshDebugLogFilePath = tempDirBridge.getTempFilePath("netcatty-ssh.log");
+let sshDebugLogFilePath = null;
 
 function sanitizeSshDebugValue(value, key = "") {
   if (SSH_DEBUG_REDACTED_KEYS.has(key)) return "[redacted]";
@@ -203,6 +203,9 @@ function isSshDebugLoggingEnabled() {
 }
 
 function getSshDebugLogFilePath() {
+  if (!sshDebugLogFilePath) {
+    sshDebugLogFilePath = tempDirBridge.getTempFilePath("netcatty-ssh.log");
+  }
   return sshDebugLogFilePath;
 }
 
@@ -213,7 +216,7 @@ function appendSshDiagnosticLog(msg, data, options = {}) {
   if (!enabled) return;
   const safeData = data ? sanitizeSshDebugValue(data) : undefined;
   const line = `[${new Date().toISOString()}] ${msg} ${safeData ? JSON.stringify(safeData) : ""}\n`;
-  try { fs.appendFileSync(sshDebugLogFilePath, line); } catch { }
+  try { fs.appendFileSync(getSshDebugLogFilePath(), line); } catch { }
   console.log("[SSH]", msg, safeData ? JSON.stringify(safeData, null, 2) : "");
 }
 
@@ -252,10 +255,11 @@ function logSshAlgorithms(label, algorithms, extra = {}, logger = log) {
 }
 
 async function getSshDebugLogInfo() {
+  const logPath = getSshDebugLogFilePath();
   let size = 0;
   let exists = false;
   try {
-    const stat = await fs.promises.stat(sshDebugLogFilePath);
+    const stat = await fs.promises.stat(logPath);
     exists = stat.isFile();
     size = stat.size;
   } catch {
@@ -263,7 +267,7 @@ async function getSshDebugLogInfo() {
   }
   return {
     enabled: isSshDebugLoggingEnabled(),
-    path: sshDebugLogFilePath,
+    path: logPath,
     exists,
     size,
   };
@@ -272,8 +276,9 @@ async function getSshDebugLogInfo() {
 async function openSshDebugLogDir() {
   if (!electronModule?.shell?.openPath) return { success: false, error: "shell unavailable" };
   try {
-    await fs.promises.mkdir(path.dirname(sshDebugLogFilePath), { recursive: true });
-    const error = await electronModule.shell.openPath(path.dirname(sshDebugLogFilePath));
+    const logDir = path.dirname(getSshDebugLogFilePath());
+    await fs.promises.mkdir(logDir, { recursive: true });
+    const error = await electronModule.shell.openPath(logDir);
     return error ? { success: false, error } : { success: true };
   } catch (err) {
     return { success: false, error: err?.message || String(err) };

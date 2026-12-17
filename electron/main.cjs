@@ -93,6 +93,30 @@ const { execFile } = require("node:child_process");
 // builds serving dist/ still need a non-production profile.
 const { configureAppProfile } = require("./appProfile.cjs");
 const { isDev, effectiveDevServerUrl } = configureAppProfile(app, process.env.VITE_DEV_SERVER_URL);
+const { applyPortableDataDirectory } = require("./portableData.cjs");
+const { createPortableVaultCrypto } = require("./portableVaultCrypto.cjs");
+const { promptPortableUnlock } = require("./portableUnlockWindow.cjs");
+const portableData = applyPortableDataDirectory({ app });
+const isPortableMode = Boolean(portableData);
+const portableVaultCrypto = portableData
+  ? createPortableVaultCrypto({ dataDirectory: portableData.dataDirectory })
+  : null;
+const portableSafeStorage = portableVaultCrypto
+  ? portableVaultCrypto.createSafeStorageAdapter()
+  : null;
+const effectiveElectronModule = portableSafeStorage
+  ? new Proxy(electronModule, {
+      get(target, prop, receiver) {
+        if (prop === "safeStorage") return portableSafeStorage;
+        return Reflect.get(target, prop, receiver);
+      },
+    })
+  : electronModule;
+let activePortableUnlockWindow = null;
+let portableUnlockTransitioning = false;
+if (portableData) {
+  console.info(`[Main] Portable data directory: ${portableData.dataDirectory}`);
+}
 const { getCliDiscoveryFilePath } = require("./cli/discoveryPath.cjs");
 const {
   SSH_DEEP_LINK_CHANNEL,
@@ -323,30 +347,6 @@ app.on("web-contents-created", (_event, contents) => {
   });
 });
 
-const { applyPortableDataDirectory } = require("./portableData.cjs");
-const { createPortableVaultCrypto } = require("./portableVaultCrypto.cjs");
-const { promptPortableUnlock } = require("./portableUnlockWindow.cjs");
-const portableData = applyPortableDataDirectory({ app });
-const isPortableMode = Boolean(portableData);
-const portableVaultCrypto = portableData
-  ? createPortableVaultCrypto({ dataDirectory: portableData.dataDirectory })
-  : null;
-const portableSafeStorage = portableVaultCrypto
-  ? portableVaultCrypto.createSafeStorageAdapter()
-  : null;
-const effectiveElectronModule = portableSafeStorage
-  ? new Proxy(electronModule, {
-      get(target, prop, receiver) {
-        if (prop === "safeStorage") return portableSafeStorage;
-        return Reflect.get(target, prop, receiver);
-      },
-    })
-  : electronModule;
-let activePortableUnlockWindow = null;
-let portableUnlockTransitioning = false;
-if (portableData) {
-  console.info(`[Main] Portable data directory: ${portableData.dataDirectory}`);
-}
 const { guardLocalStorageLevelDb } = require("./leveldbStorageGuard.cjs");
 const levelDbGuardResult = guardLocalStorageLevelDb({
   userDataDir: app.getPath("userData"),

@@ -223,3 +223,15 @@ test("autoLaunch is disabled and tempDirBridge defaults inside portable data dir
     else process.env.NETCATTY_PORTABLE_DATA_DIR = prev;
   }
 });
+
+test("main.cjs runs applyPortableDataDirectory before requiring sshBridge so host %TEMP%/Netcatty is never created", () => {
+  const mainSource = fs.readFileSync(path.join(__dirname, "main.cjs"), "utf8");
+  const portableIdx = mainSource.indexOf("applyPortableDataDirectory({ app })");
+  const sshBridgeIdx = mainSource.indexOf('require("./bridges/sshBridge.cjs")');
+  assert.ok(portableIdx >= 0, "applyPortableDataDirectory must exist in main.cjs");
+  assert.ok(sshBridgeIdx >= 0, "sshBridge require must exist in main.cjs");
+  assert.ok(
+    portableIdx < sshBridgeIdx,
+    "applyPortableDataDirectory must run before requiring sshBridge.cjs",
+  );
+});
