@@ -1,0 +1,86 @@
+name: build-win-portable
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - custom
+
+concurrency:
+  group: build-win-portable-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  NPM_CONFIG_FETCH_RETRIES: "4"
+  NPM_CONFIG_FETCH_RETRY_FACTOR: "2"
+
+jobs:
+  build-win-portable:
+    name: Windows x64 Portable Zip
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Set up MSVC developer command prompt
+        uses: ilammy/msvc-dev-cmd@v1.13.0
+        with:
+          arch: x64
+
+      - name: Restore Electron download cache
+        uses: actions/cache@v6.1.0
+        with:
+          path: |
+            ~/AppData/Local/electron/Cache
+            ~/AppData/Local/electron-builder/Cache
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            electron-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Set build version
+        shell: bash
+        run: |
+          VERSION="0.0.0-portable-${GITHUB_SHA:0:7}"
+          echo "Setting version to ${VERSION}"
+          npm pkg set version="${VERSION}"
+
+      - name: Build unpacked Windows portable directory
+        env:
+          ELECTRON_BUILDER_PUBLISH: "never"
+        run: npm run pack:win-portable-dir
+
+      - name: Package portable folder into zip
+        shell: pwsh
+        run: |
+          $stageRoot = Join-Path "release" "portable-stage"
+          $appFolder = Join-Path $stageRoot "Netcatty-Portable"
+          if (Test-Path $stageRoot) { Remove-Item -Recurse -Force $stageRoot }
+          New-Item -ItemType Directory -Force -Path $stageRoot | Out-Null
+          Move-Item -Path (Join-Path "release" "win-unpacked") -Destination $appFolder
+          $zipPath = Join-Path "release" "Netcatty-portable-win-x64.zip"
+          if (Test-Path $zipPath) { Remove-Item -Force $zipPath }
+          tar.exe -a -c -f $zipPath -C $stageRoot "Netcatty-Portable"
+          Get-Item $zipPath
+
+      - name: Upload Windows portable zip artifact
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: Netcatty-portable-win-x64
+          path: release/Netcatty-portable-win-x64.zip
+          retention-days: 30
+          compression-level: 0
+          if-no-files-found: error
