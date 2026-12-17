@@ -1,7 +1,6 @@
 import type { AIProviderId, ProviderPreset } from '../infrastructure/ai/types';
 
 export type ProviderCatalogCategory =
-  | 'sponsor'
   | 'official'
   | 'gateway'
   | 'cn'
@@ -10,7 +9,6 @@ export type ProviderCatalogCategory =
 export type ProviderPickerTab = 'all' | ProviderCatalogCategory;
 
 export const PROVIDER_CATALOG_CATEGORY_ORDER: readonly ProviderCatalogCategory[] = [
-  'sponsor',
   'official',
   'gateway',
   'cn',
@@ -28,45 +26,9 @@ export interface ProviderCatalogEntry {
   nameKey?: string;
   /** Optional i18n key for short subtitle shown when no domain is displayed (or alongside it). */
   subtitleKey?: string;
-  /** Sponsor spotlight metadata. */
-  isSponsor?: boolean;
-  sponsorUrl?: string;
-  sponsorBadgeKey?: string;
-  sponsorTaglineKey?: string;
-  sponsorDescriptionKey?: string;
-  sponsorCtaKey?: string;
-  sponsorHighlights?: readonly string[];
 }
 
 export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
-  {
-    providerId: 'hualong',
-    category: 'sponsor',
-    domain: 'api.hualong.online',
-    aliases: ['hualong', 'hualongai', 'hualong-ai', 'codex', 'claude', 'deepseek', 'relay', 'sponsor', 'partner', 'openai'],
-    nameKey: 'ai.providers.sponsor.hualong.name',
-    isSponsor: true,
-    sponsorUrl: 'https://netcatty.hualong-ai.com/',
-    sponsorBadgeKey: 'ai.providers.sponsor.hualong.badge',
-    sponsorTaglineKey: 'ai.providers.sponsor.hualong.tagline',
-    sponsorDescriptionKey: 'ai.providers.sponsor.hualong.description',
-    sponsorCtaKey: 'ai.providers.sponsor.hualong.cta',
-    sponsorHighlights: ['Codex', 'DeepSeek', 'Claude', 'SLA > 99.2%'],
-  },
-  {
-    providerId: 'zhenapi',
-    category: 'sponsor',
-    domain: 'api.zhenapi.ai',
-    aliases: ['zhenapi', 'zhen-api', 'claude', 'codex', 'gpt', 'gemini', 'grok', 'deepseek', 'glm', 'relay', 'gateway', 'sponsor', 'partner', 'openai'],
-    nameKey: 'ai.providers.sponsor.zhenapi.name',
-    isSponsor: true,
-    sponsorUrl: 'https://zhenapi.ai/p/netcatty',
-    sponsorBadgeKey: 'ai.providers.sponsor.zhenapi.badge',
-    sponsorTaglineKey: 'ai.providers.sponsor.zhenapi.tagline',
-    sponsorDescriptionKey: 'ai.providers.sponsor.zhenapi.description',
-    sponsorCtaKey: 'ai.providers.sponsor.zhenapi.cta',
-    sponsorHighlights: ['Claude', 'Codex / GPT', 'Gemini', 'DeepSeek'],
-  },
   {
     providerId: 'openai',
     category: 'official',
@@ -234,7 +196,6 @@ export function countProviderCatalogByTab(
 ): Record<ProviderPickerTab, number> {
   const counts: Record<ProviderPickerTab, number> = {
     all: entries.length,
-    sponsor: 0,
     official: 0,
     gateway: 0,
     cn: 0,

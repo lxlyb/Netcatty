@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ExternalLink, Gift, Plus, Search, Sparkles, X } from "lucide-react";
+import { Plus, Search, X } from "lucide-react";
 import type { AIProviderId } from "../../../../infrastructure/ai/types";
 import { PROVIDER_PRESETS } from "../../../../infrastructure/ai/types";
 import {
@@ -19,30 +19,16 @@ import {
   DialogHeader,
   DialogTitle,
 } from "../../../ui/dialog";
-import { Tooltip, TooltipContent, TooltipTrigger } from "../../../ui/tooltip";
 import { cn } from "../../../../lib/utils";
 import { ProviderIconBadge } from "./ProviderIconBadge";
-import { getBridge } from "./types";
 
 export const ADD_PROVIDER_MODAL_CONTENT_CLASS =
   "w-[calc(100vw-2rem)] max-w-[760px] h-[min(560px,82vh)] p-0 gap-0 overflow-hidden flex flex-col rounded-xl border-border/80 bg-background";
-
-function openExternalUrl(url: string): void {
-  if (!url.startsWith("https://")) return;
-  const bridge = getBridge();
-  if (bridge?.openExternal) {
-    void bridge.openExternal(url);
-    return;
-  }
-  window.open(url, "_blank", "noopener,noreferrer");
-}
 
 function getCategoryLabelKey(tab: ProviderPickerTab): string {
   switch (tab) {
     case "all":
       return "ai.providers.modal.category.all";
-    case "sponsor":
-      return "ai.providers.modal.category.sponsor";
     case "official":
       return "ai.providers.modal.category.official";
     case "gateway":
@@ -107,7 +93,6 @@ export const AddProviderModal: React.FC<AddProviderModalProps> = ({
 
   const resolveSubtitle = useCallback(
     (entry: ProviderCatalogEntry): string => {
-      if (entry.sponsorTaglineKey) return t(entry.sponsorTaglineKey);
       if (entry.subtitleKey) return t(entry.subtitleKey);
       return entry.domain;
     },
@@ -119,7 +104,6 @@ export const AddProviderModal: React.FC<AddProviderModalProps> = ({
       filterProviderCatalog(PROVIDER_CATALOG, query, PROVIDER_PRESETS, (entry) => ({
         displayName: resolveDisplayName(entry),
         subtitle: resolveSubtitle(entry),
-        description: entry.sponsorDescriptionKey ? t(entry.sponsorDescriptionKey) : undefined,
         categoryLabel: t(getCategoryLabelKey(entry.category)),
       })),
     [query, resolveDisplayName, resolveSubtitle, t],
@@ -219,7 +203,6 @@ export const AddProviderModal: React.FC<AddProviderModalProps> = ({
                 const isActive = activeTab === tab;
                 const count = tabCounts[tab];
                 const isDimmed = isSearching && count === 0;
-                const isSponsorTab = tab === "sponsor";
 
                 return (
                   <React.Fragment key={tab}>
@@ -239,15 +222,6 @@ export const AddProviderModal: React.FC<AddProviderModalProps> = ({
                       )}
                     >
                       <span className="flex items-center gap-1.5 min-w-0">
-                        {isSponsorTab && (
-                          <Sparkles
-                            size={12}
-                            className={cn(
-                              "shrink-0",
-                              isActive ? "text-amber-500" : "text-amber-500/80",
-                            )}
-                          />
-                        )}
                         <span className="truncate">{t(getCategoryLabelKey(tab))}</span>
                       </span>
                       <span
@@ -297,40 +271,21 @@ export const AddProviderModal: React.FC<AddProviderModalProps> = ({
                           id={`provider-section-${section.category}`}
                           className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground"
                         >
-                          {section.category === "sponsor" && (
-                            <Sparkles size={12} className="text-amber-500 shrink-0" />
-                          )}
                           <span>{t(getCategoryLabelKey(section.category))}</span>
                         </h3>
-                        {section.category === "sponsor" && (
-                          <span className="text-[11px] text-muted-foreground/65 truncate">
-                            {t("ai.providers.modal.categoryHint.sponsor")}
-                          </span>
-                        )}
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        {section.entries.map((entry) =>
-                          entry.isSponsor ? (
-                            <SponsorProviderCard
-                              key={entry.providerId}
-                              entry={entry}
-                              displayName={resolveDisplayName(entry)}
-                              subtitle={resolveSubtitle(entry)}
-                              isConfigured={configuredSet.has(entry.providerId)}
-                              onSelect={() => handleSelectProvider(entry.providerId)}
-                            />
-                          ) : (
-                            <PresetProviderCard
-                              key={entry.providerId}
-                              entry={entry}
-                              displayName={resolveDisplayName(entry)}
-                              subtitle={resolveSubtitle(entry)}
-                              isConfigured={configuredSet.has(entry.providerId)}
-                              onSelect={() => handleSelectProvider(entry.providerId)}
-                            />
-                          ),
-                        )}
+                        {section.entries.map((entry) => (
+                          <PresetProviderCard
+                            key={entry.providerId}
+                            entry={entry}
+                            displayName={resolveDisplayName(entry)}
+                            subtitle={resolveSubtitle(entry)}
+                            isConfigured={configuredSet.has(entry.providerId)}
+                            onSelect={() => handleSelectProvider(entry.providerId)}
+                          />
+                        ))}
                       </div>
                     </section>
                   ))}
@@ -352,82 +307,6 @@ const AddedCornerRibbon: React.FC<{ label: string }> = ({ label }) => (
     {label}
   </span>
 );
-
-interface SponsorProviderCardProps {
-  entry: ProviderCatalogEntry;
-  displayName: string;
-  subtitle: string;
-  isConfigured: boolean;
-  onSelect: () => void;
-}
-
-const SponsorProviderCard: React.FC<SponsorProviderCardProps> = ({
-  entry,
-  displayName,
-  subtitle,
-  isConfigured,
-  onSelect,
-}) => {
-  const { t } = useI18n();
-
-  return (
-    <div className="group relative flex min-w-0 items-center overflow-hidden rounded-lg border border-primary/25 bg-primary/[0.03] transition-all hover:border-primary/50 hover:bg-primary/[0.06] focus-within:ring-2 focus-within:ring-ring">
-      {isConfigured && <AddedCornerRibbon label={t("ai.providers.modal.added")} />}
-      <button
-        type="button"
-        onClick={onSelect}
-        className="flex min-w-0 flex-1 items-center gap-2.5 pl-3 pr-1.5 py-2.5 text-left focus-visible:outline-none"
-      >
-        <ProviderIconBadge providerId={entry.providerId} size="md" />
-        <span className="min-w-0 flex-1">
-          <span className="flex items-center gap-1.5 min-w-0">
-            <span className="truncate text-sm font-medium text-foreground">
-              {displayName}
-            </span>
-            {entry.sponsorBadgeKey && (
-              <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium leading-none text-emerald-600 dark:text-emerald-400">
-                <Gift size={10} className="shrink-0" />
-                {t(entry.sponsorBadgeKey)}
-              </span>
-            )}
-          </span>
-          {subtitle && (
-            <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
-              {subtitle}
-            </span>
-          )}
-        </span>
-      </button>
-
-      {entry.sponsorUrl && (
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <a
-              href={entry.sponsorUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                openExternalUrl(entry.sponsorUrl!);
-              }}
-              aria-label={entry.sponsorCtaKey ? t(entry.sponsorCtaKey) : displayName}
-              className={cn(
-                "mr-2 flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground/70 transition-colors hover:bg-primary/10 hover:text-primary",
-                isConfigured && "self-end mb-1.5",
-              )}
-            >
-              <ExternalLink size={12} />
-            </a>
-          </TooltipTrigger>
-          <TooltipContent side="top">
-            {entry.sponsorCtaKey ? t(entry.sponsorCtaKey) : displayName}
-          </TooltipContent>
-        </Tooltip>
-      )}
-    </div>
-  );
-};
 
 interface PresetProviderCardProps {
   entry: ProviderCatalogEntry;
